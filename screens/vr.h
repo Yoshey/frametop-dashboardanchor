@@ -37,7 +37,8 @@ int ft_vr_modifiers(uint32_t format, uint64_t *out, int max);
 // The screens are showing (by the visibility mode; not counting a wrist-pinned screen).
 bool ft_vr_screens_shown(void);
 // Frametop is paused for a VR game ("pause on"): everything is hidden, and KWin slows down.
-bool ft_vr_paused(void);
+bool ft_vr_paused(void);       // the pause in effect (lifted while the dashboard mode's dashboard is open)
+bool ft_vr_pause_flag(void);   // the pause the relay asked for ("pause on|off"), for the report
 // Screen (or floating window) `index` shows now. True without SteamVR (--no-vr).
 bool ft_vr_screen_visible(int index);
 // How much of a screen you see, for its frame rate (compositor.c): hidden (or out of view),

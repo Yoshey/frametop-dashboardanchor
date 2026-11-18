@@ -680,7 +680,7 @@ static void keys_update(struct server *s) {
     ft_vr_gamepad_target(pill);
     // The fourth word is our pause: a "pause on|off" from the relay that never came (its socket
     // was full) leaves us out of step until it hears this and says it again.
-    const bool paused = ft_vr_paused();
+    const bool paused = ft_vr_pause_flag();
     const uint32_t t = now_ms();
     // The fifth word: the 3D mouse's laser is on a panel, so its wheel comes here ("wheel").
     const bool wheel = ft_vr_mouse_screen() >= 0;

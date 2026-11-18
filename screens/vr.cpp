@@ -68,7 +68,8 @@
 //     input/game_pause.py): every screen and floating window hides whatever the mode, the
 //     hotkey, or the dashboard says, and compositor.c gives KWin a frame callback once a
 //     second, as for any hidden screen, so KWin and its apps hardly draw. "pause off" undoes
-//     it.
+//     it. In the dashboard mode the dashboard still shows them through the pause, and KWin
+//     runs at full rate while it does (DashboardPeek).
 //   - hand cutouts (handcut.cpp): where ft-hands (hands/) tracks a hand between an eye and a
 //     screen, that eye sees through the screen (to Room View). Only then is the screen
 //     drawn by us, into a side-by-side buffer (one half per eye); otherwise its client
@@ -1288,8 +1289,19 @@ void UpdateGame() {
     std::printf("%s\n", running ? "a VR game started" : "the VR game ended");
 }
 
+// Paused for a VR game (or a game streamed from a PC), but in the dashboard mode: the
+// dashboard still brings the screens up, as it does outside games, and their input with
+// them. The rest of the pause (gaze, hand tracking, remote access, the relay's part) stays.
+bool DashboardPeek() {
+    return g_vr && g_mode == Mode::Dashboard && vr::VROverlay()->IsDashboardVisible();
+}
+
+// The pause in effect for the screens: g_paused, lifted while the dashboard peeks through it.
+// "state" and the relay's report still say g_paused, the pause the relay asked for.
+bool PausedNow() { return g_paused && !DashboardPeek(); }
+
 bool ModeVisible() {
-    if (g_paused) return false;
+    if (PausedNow()) return false;
     switch (EffectiveMode()) {
         case Mode::Always: return !g_manual;
         case Mode::Toggle: return g_manual;
@@ -1352,7 +1364,7 @@ void UpdateVisibility() {
     Mat head;
     const bool haveHead = DevicePose(vr::k_unTrackedDeviceIndex_Hmd, &head);
     for (auto &[i, s] : g_screens) {
-        bool visible = !g_paused && s.shown && (shared || s.drag != Drag::None) && !s.alone;
+        bool visible = !PausedNow() && s.shown && (shared || s.drag != Drag::None) && !s.alone;
         // A floating window's panel: while a window floats on it, its output is on, and the
         // window isn't minimized (and once it has a crop).
         if (s.floating) visible = visible && s.floatOn && s.outputOn && !s.minimized && s.cropW > 0;
@@ -2492,7 +2504,7 @@ void ReleaseStuck(void (*handle)(const struct ft_event *, void *), void *data) {
     }
     const char *why = nullptr;
     const auto it = g_screens.find(g_press.screen);
-    if (g_paused) why = "paused";
+    if (PausedNow()) why = "paused";
     else if (g_press.screen >= 0 && (it == g_screens.end() || !it->second.visible)) why = "its screen hid";
     else if (IsHandController(g_press.device)) {
         const int64_t now = NowMs();
@@ -3072,7 +3084,7 @@ bool HandsAllowed(int side) {
 }
 
 // Near input: that, with near input on and Frametop's panels not paused away.
-bool SideAllowed(int side) { return g_nearMode != NearMode::Off && !g_paused && HandsAllowed(side); }
+bool SideAllowed(int side) { return g_nearMode != NearMode::Off && !PausedNow() && HandsAllowed(side); }
 
 bool HandInputOn() { return g_nearMode != NearMode::Off; }
 
@@ -3082,7 +3094,7 @@ bool HandInputOn() { return g_nearMode != NearMode::Off; }
 // (after 0.23, 4.51 and 9.80 s). The hands, if ft-hands still has them, go on as ever; if not, the
 // hold's own tracking-loss rule ends it.
 bool HoldsThroughWord(int side) {
-    if (g_nearMode != NearMode::Helper || g_paused) return false;
+    if (g_nearMode != NearMode::Helper || PausedNow()) return false;
     if (NowMs() - g_handsWord.atMs >= 3000 || !g_handsWord.allowed || g_handsWord.controller[side] || g_handsWord.hand[side]) return false;
     return NowMs() - g_handsWord.handMs[side] < int64_t(g_handInput.params().holdLostMs);
 }
@@ -4451,7 +4463,7 @@ void UpdatePill() {
     EnsurePadOverlay();
     const auto it = g_screens.find(g_pill.target);
     // (without ft-dashpatch's word its click would do nothing)
-    if (g_pill.dash == vr::k_ulOverlayHandleInvalid || it == g_screens.end() || !it->second.visible || g_paused ||
+    if (g_pill.dash == vr::k_ulOverlayHandleInvalid || it == g_screens.end() || !it->second.visible || PausedNow() ||
         g_gameRunning || !vr::VROverlay()->IsDashboardVisible() || NowMs() - g_steamvr.atMs >= kSteamVRWordMs)
         return HidePill();
     const Screen &s = it->second;
@@ -4509,7 +4521,7 @@ void PollPill(void (*handle)(const struct ft_event *, void *), void *data) {
 // pad (the one clicked, or else the one typing goes to), and once as it ends.
 void UpdatePad() {
     int want = -1;
-    if (PadMine() && !g_paused && !g_gameRunning)
+    if (PadMine() && !PausedNow() && !g_gameRunning)
         for (const int i : {g_pill.pad, g_pill.clicked, g_pill.target})
             if (i >= 0 && g_screens.count(i)) {
                 want = i;
@@ -5767,7 +5779,8 @@ int ft_vr_modifiers(uint32_t format, uint64_t *out, int max) {
 }
 
 bool ft_vr_screens_shown(void) { return g_vr && ModeVisible(); }
-bool ft_vr_paused(void) { return g_paused; }
+bool ft_vr_paused(void) { return PausedNow(); }
+bool ft_vr_pause_flag(void) { return g_paused; }
 
 void ft_vr_gamepad_target(int screen) {
     if (!g_vr || g_pill.target == screen) return;
@@ -6032,7 +6045,7 @@ static void CarryToggle(char *reply, int size) {
             else CarryFollowStart(i);
             return (void)std::snprintf(reply, size, "ok carry-all %s", g_carryFollow.on ? "on" : "off");
         }
-    if (!g_vr || g_paused || g_mouseDevice == kNone) return (void)std::snprintf(reply, size, "error no 3D mouse yet");
+    if (!g_vr || PausedNow() || g_mouseDevice == kNone) return (void)std::snprintf(reply, size, "error no 3D mouse yet");
     // the panel under the 3D mouse, else the one nearest the gaze; either way by its centre, the cursor
     // sent there (user, 2026-11-01: "update carry init so it always relocates the cursor to the center
     // of the panel")
@@ -6162,7 +6175,7 @@ bool ft_vr_carry_wheel(int notches) {
 }
 
 int ft_vr_mouse_screen(void) {
-    if (!g_vr || g_paused || g_mouseScreen < 0) return -1;
+    if (!g_vr || PausedNow() || g_mouseScreen < 0) return -1;
     const auto it = g_screens.find(g_mouseScreen);
     if (it == g_screens.end() || !it->second.visible || it->second.drag != Drag::None || it->second.titleCarry) return -1;
     // A press held, a torn-off window, or KWin moving one by its title bar: the wheel goes through SteamVR
@@ -6173,7 +6186,7 @@ int ft_vr_mouse_screen(void) {
 
 // The same as panelEvent's VREvent_ScrollDiscrete (CarryScroll aside: ft_vr_carry_wheel came first).
 bool ft_vr_held_wheel(int notches, void (*handle)(const struct ft_event *, void *), void *data) {
-    if (!g_vr || g_paused || !notches || g_mouseScreen < 0) return false;
+    if (!g_vr || PausedNow() || !notches || g_mouseScreen < 0) return false;
     if (!g_press.buttons && !g_press.torn && g_kwinMove.window.empty()) return false;
     const auto it = g_screens.find(g_mouseScreen);
     if (it == g_screens.end() || !it->second.visible) return false;

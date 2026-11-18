@@ -1101,6 +1101,7 @@
    ]
   ],
   "changed": {
+   "desktop_until": 103.0,
    "shown_until": 103.0
   },
   "datagram": "keyboard desktop 1 1",

@@ -1281,6 +1281,9 @@ class Relay:
         self.desktop_until, self.typing_applied = 0.0, None
         self.vr_capture_until, self.vr_bind_retry = 0.0, False
         self.calpanel_until, self.shown_until, self.wheel_until = 0.0, 0.0, 0.0
+        # peek_until: paused, ft-screens still shows the screens until then (the dashboard mode with
+        # the dashboard open; it says "keyboard ... 1 1": shown, and paused).
+        self.peek_until = 0.0
         self.text_field_said, self.text_field_said_at = None, 0.0  # text_field's last log line, and when
         # ft-textinput's address while a desktop text field is focused (its "textfield 1"), for the
         # characters the desktop's layout has no key for, until text_input_until; None without one.
@@ -1312,7 +1315,7 @@ class Relay:
         if paused:
             self.gamepad.stop("Frametop paused")
             self.lease.pause(True)
-            self.desktop_until = 0.0  # typing goes to Steam
+            self.desktop_until = self.peek_until = 0.0  # typing goes to Steam
         else:
             self.lease.pause(False)
         self.apply_roles()
@@ -2039,7 +2042,7 @@ class Relay:
             return
         if message is None:
             message = (f"kb {int(now < self.desktop_until)}"
-                       f" {int(now < self.shown_until and not self.pause.paused)}")
+                       f" {int(now < self.shown_until and (not self.pause.paused or now < self.peek_until))}")
             if message == self.kb.said:
                 return
             self.kb.said = message
@@ -2082,9 +2085,16 @@ class Relay:
             # "keyboard desktop|steam 1|0 1|0 1|0": the third word, whether the screens show;
             # the fourth, whether it's paused, the fifth whether the 3D mouse's laser is on a panel
             # so ft-screens takes its wheel (an older ft-screens leaves them out).
-            desktop = len(words) > 1 and words[1] == "desktop" and not self.pause.paused
+            # Paused, the screens still show in the dashboard mode while the dashboard is open
+            # (ft-screens' DashboardPeek), and typing may go to them then.
+            # Only on a word that says paused too: one from before ft-screens heard the pause
+            # doesn't count.
+            shown = len(words) > 2 and words[2] == "1"
+            peek = shown and len(words) > 3 and words[3] == "1"
+            desktop = len(words) > 1 and words[1] == "desktop" and (not self.pause.paused or peek)
             self.desktop_until = now + 3.0 if desktop else 0.0
-            self.shown_until = now + 3.0 if len(words) > 2 and words[2] == "1" else 0.0
+            self.shown_until = now + 3.0 if shown else 0.0
+            self.peek_until = now + 3.0 if peek else 0.0
             self.wheel_until = now + 3.0 if len(words) > 4 and words[4] == "1" else 0.0
             if uid == os.getuid():
                 self.pause.screens_seen(pid)  # a desktop started while paused hides too
