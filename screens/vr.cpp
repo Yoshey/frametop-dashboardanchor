@@ -2116,11 +2116,37 @@ void TogglePinView(Screen &s, int index, const char *by) {
 void PlaceInRoom(Screen &s, int index, const char *by) {
     TileInRoom(index, by);   // (a window's app stays in the room next time too: not tiled when it comes)
     Mat p;
+    if (s.dashWait && s.pinned == kNone)   // (pinned to the dashboard before it opened: it stays here now)
+        std::printf("screen %d: not waiting for the dashboard any more, left in the room (%s)\n", index + 1, by);
+    s.dashWait = false;
     if (s.pinned == kNone || !ScreenPose(s, &p)) return;
     EndDrag(s);
     SetAbsolute(s, p);
     std::printf("screen %d: left in the room where it is (its bar's menu, %s)\n", index + 1, by);
     if (s.Desktop()) ArrangeDesktopSoon();
+}
+
+// Placement's On the Dashboard (user Yoshey, 2026-11-27: "if I switch from 'in the room' to 'on the
+// dashboard', it would just take the offset to the dashboard, i.e. it would stay where it is, just
+// changing the anchor from room to dashboard"; "noone sane would ever want to tile it with the
+// dashboard combined"): off the tiles, the head or a wrist, and pinned to the dashboard where it is now,
+// or at `rel` from it (a layout's pin). The room anchor, riding on Steam's bar: dragging the dashboard,
+// or its opening in front of you, carries it; carried by hand, it's pinned again where it's let go
+// (FinishDrag). Its app isn't tiled when it comes back (TileInRoom). With the dashboard closed it shows
+// as the visibility mode says, as any screen does (no Stay Shown: that's the tiles'). Before the
+// dashboard has been seen this run it waits in the room (WaitForDash). False with no pose.
+bool PinToDash(Screen &s, int index, const Mat *rel, const char *by) {
+    Mat p;
+    EndDrag(s);
+    TileInRoom(index, by);   // (a tile: left in the room where it was on them, then pinned from there)
+    if (!ScreenPose(s, &p)) return false;
+    if (rel && !g_dash.a.ever) WaitForDash(s, p, rel);
+    else if (rel) PinIn(s, kDashboard, *rel, levelpin::Rigid);
+    else PinAt(s, kDashboard, p);
+    std::printf("screen %d: pinned to the dashboard %s%s (%s)\n", index + 1, rel ? "where its pin puts it" : "where it is",
+                s.dashWait ? ", when it first opens" : "", by);
+    if (s.Desktop()) ArrangeDesktopSoon();
+    return true;
 }
 
 void RememberPlace(int i, Screen &s);       // (how far out a sent-away panel goes: by SendBack)
@@ -7755,9 +7781,17 @@ static void PanelCommand(vrcmd::Verb verb, vrcmd::Cmd &parsed, const char *cmd, 
             return (void)std::snprintf(reply, size, "error pin to left, right, head, or dashboard");
         const vr::TrackedDeviceIndex_t dev = HandDevice(hand);
         if (dev == kDashboard) {
-            // To the dashboard: anchored, and so tiled (a pose given with it, an older profile's, is
-            // the tiles' to choose now). Not seen yet this run: in the room until it first opens.
-            const bool found = EachScreen(word, [&](Screen &s) { TileAnchor(ScreenIndexOf(s), dashtiles::Stay::Default, "pin dashboard"); });
+            // To the dashboard: pinned where it is, or at the pin given with it (a layout's), not
+            // tiled (PinToDash). A tile given a pin is a layout putting back a tile it saved (its
+            // `get` says dashboard too): the tiles' to place, as before. Not seen yet this run: in
+            // the room until it first opens.
+            Mat rel = Identity();
+            for (int k = 0; k < 12; ++k) rel.m[k / 4][k % 4] = r[k];
+            const bool found = EachScreen(word, [&](Screen &s) {
+                const int i = ScreenIndexOf(s);
+                if (got == 14 && TileAnchored(i)) return;
+                PinToDash(s, i, got == 14 ? &rel : nullptr, "pin dashboard");
+            });
             std::snprintf(reply, size, !found ? "error no such screen" : g_dash.a.ever ? "ok" : "ok waiting for the dashboard to open");
             return;
         }

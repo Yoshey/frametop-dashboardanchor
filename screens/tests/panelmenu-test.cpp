@@ -31,9 +31,12 @@ int main() {
     check("a desktop screen: curve, rotate, placement, move all, bar position, reset",
           has(d, Item::Curve) && has(d, Item::Rotate) && has(d, Item::Placement) && has(d, Item::MoveAll) &&
               has(d, Item::BarPosition) && has(d, Item::Reset));
-    check("a desktop screen's placement: back, in the room, in view, dashboard",
-          dp.size() == 4 && dp[0].item == Item::Back && dp[1].item == Item::InRoom && dp[2].item == Item::KeepInView &&
-              dp[3].item == Item::OnDashboard);
+    check("a desktop screen's placement: back, in the room, in view, on the dashboard, tiled",
+          dp.size() == 5 && dp[0].item == Item::Back && dp[1].item == Item::InRoom && dp[2].item == Item::KeepInView &&
+              dp[3].item == Item::OnDashboard && dp[4].item == Item::Tiled);
+    check("a window's placement: tiled, not pinned to the dashboard", has(fp, Item::Tiled) && !has(fp, Item::OnDashboard));
+    check("the two dashboard rows' labels", panelmenu::Label({Item::OnDashboard}) == "On the Dashboard" &&
+                                               panelmenu::Label({Item::Tiled}) == "Tiled");
     check("a desktop screen: no window or theater rows", !has(d, Item::Dock) && !has(d, Item::Close) && !has(d, Item::Theater));
     check("a floating window: to desktop and close tiles, move all, no reset",
           has(f, Item::Dock) && has(f, Item::Close) && !has(fp, Item::KeepInView) && has(f, Item::MoveAll) && !has(f, Item::Reset));
@@ -50,7 +53,7 @@ int main() {
     anchored.anchored = true;
     check("anchored: Stay Shown, right after Tiled, a rule above it", [&] {
         const auto a = panelmenu::Placement(anchored);
-        const auto on = std::find(a.begin(), a.end(), panelmenu::Row{Item::OnDashboard});
+        const auto on = std::find(a.begin(), a.end(), panelmenu::Row{Item::Tiled});
         return on != a.end() && on + 1 != a.end() && (on + 1)->item == Item::StayShown && panelmenu::RuleAbove(a, size_t(on + 1 - a.begin()));
     }());
     for (const auto &rows : {d, f, g, st}) {
@@ -100,7 +103,7 @@ int main() {
           !panelmenu::Held(Item::Curve) && !panelmenu::Held(Item::Reset) && !panelmenu::Held(Item::BarPosition));
     check("the toggles", panelmenu::Toggle(Item::Curve) && panelmenu::Toggle(Item::StayShown) && !panelmenu::Toggle(Item::MoveAll) &&
           !panelmenu::Toggle(Item::Reset));
-    check("the choices", panelmenu::Choice(Item::InRoom) && panelmenu::Choice(Item::KeepInView) && panelmenu::Choice(Item::OnDashboard) &&
+    check("the choices", panelmenu::Choice(Item::InRoom) && panelmenu::Choice(Item::KeepInView) && panelmenu::Choice(Item::OnDashboard) && panelmenu::Choice(Item::Tiled) &&
           panelmenu::Choice(Item::Edge) && !panelmenu::Choice(Item::Curve) && !panelmenu::Choice(Item::StayShown));
     // A PC app window whose PC takes a scale: the row under Placement, and its page.
     auto app = game;

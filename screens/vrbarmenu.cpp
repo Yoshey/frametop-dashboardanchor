@@ -114,9 +114,10 @@ panelmenu::Kind KindOf(const Screen &s, int i) {
 }
 
 // Where the panel lives (Placement's value and its check).
-enum class Where { Room, View, Dashboard, Wrist };
+enum class Where { Room, View, Dashboard, Tiled, Wrist };
 Where Placed(const Screen &s, int i) {
-    if (TileAnchored(i) || s.pinned == kDashboard) return Where::Dashboard;   // (a tile, or `ft-layout pin N dashboard`)
+    if (TileAnchored(i)) return Where::Tiled;   // (tiles ride on a dashboard pin too: they first)
+    if (s.pinned == kDashboard || s.dashWait) return Where::Dashboard;   // (On the Dashboard, `ft-layout pin N dashboard`; or waiting for it to open)
     if (s.pinned == vr::k_unTrackedDeviceIndex_Hmd) return Where::View;
     if (s.pinned != kNone) return Where::Wrist;
     return Where::Room;
@@ -129,6 +130,7 @@ bool On(const panelmenu::Row &r, const Screen &s, int i) {
         case panelmenu::Item::InRoom: return Placed(s, i) == Where::Room;
         case panelmenu::Item::KeepInView: return Placed(s, i) == Where::View;
         case panelmenu::Item::OnDashboard: return Placed(s, i) == Where::Dashboard;
+        case panelmenu::Item::Tiled: return Placed(s, i) == Where::Tiled;
         case panelmenu::Item::StayShown: return TileStays(s, i);
         case panelmenu::Item::Edge: return s.barSide == r.side;
         case panelmenu::Item::Inside: return BarInside(s);
@@ -151,13 +153,16 @@ barmenuart::RowLook Look(const panelmenu::Row &r, const Screen &s, int i, const 
         case Item::Dock: l.icon = Icon::Desktop; break;
         case Item::Close: l.icon = Icon::Close, l.red = true; break;
         case Item::Placement:
-            l.icon = w == Where::View ? Icon::InView : w == Where::Dashboard ? Icon::Dashboard : w == Where::Wrist ? Icon::Controller : Icon::InRoom;
-            l.value = w == Where::View ? "Keep in View" : w == Where::Dashboard ? "Tiled" : w == Where::Wrist ? "On a Wrist" : "In the Room";
+            l.icon = w == Where::View ? Icon::InView : w == Where::Dashboard || w == Where::Tiled ? Icon::Dashboard
+                   : w == Where::Wrist ? Icon::Controller : Icon::InRoom;
+            l.value = w == Where::View ? "Keep in View" : w == Where::Dashboard ? "On the Dashboard" : w == Where::Tiled ? "Tiled"
+                    : w == Where::Wrist ? "On a Wrist" : "In the Room";
             l.valueBlue = w != Where::Room;
             break;
         case Item::InRoom: l.icon = Icon::InRoom; break;
         case Item::KeepInView: l.icon = Icon::InView; break;
         case Item::OnDashboard: l.icon = Icon::Dashboard; break;
+        case Item::Tiled: l.icon = Icon::Dashboard; break;
         case Item::StayShown: l.icon = Icon::StayShown; break;
         case Item::MoveAll: l.icon = Icon::MoveAll, l.value = "Hold"; break;   // (a click alone carries nothing)
         case Item::Theater: l.icon = Icon::Theater; break;
@@ -255,7 +260,12 @@ void PressRow(int row, vr::TrackedDeviceIndex_t dev, const char *by) {
             if (s.pinned != vr::k_unTrackedDeviceIndex_Hmd) TogglePinView(s, i, by);   // (off the dashboard or a wrist too)
             break;
         case Item::OnDashboard:
-            if (Placed(s, i) != Where::Dashboard) TileAnchor(i, dashtiles::Stay::Default, by);   // (the choice it is: nothing)
+            if (Placed(s, i) != Where::Dashboard) PinToDash(s, i, nullptr, by);   // (where it is: the choice it is, nothing)
+            break;
+        case Item::Tiled:
+            if (Placed(s, i) == Where::Tiled) break;   // (the choice it is: nothing)
+            s.dashWait = false;   // (pinned to it before it opened: the tiles' now, not the pin's when it does)
+            TileAnchor(i, dashtiles::Stay::Default, by);
             break;
         case Item::StayShown: TileStay(i, !TileStays(s, i), by); break;
         case Item::Dock: SendFloat("dock " + std::to_string(i + 1)); break;
